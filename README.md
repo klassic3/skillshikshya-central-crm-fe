@@ -17,7 +17,7 @@ React frontend for SkillShikshya Central CRM (counseling & sales operations).
 | `/users` | Live — full CRUD (register, edit role/targets/shift/work-days, delete) |
 | `/roles` | Live — admin-only role groups + permission assignment |
 | `/leads` | Live — lead list, detail, calls, activities |
-| `/calls` | Live — cross-lead call log: KPIs, top callers, search/filters, call detail, CSV/Excel export |
+| `/calls` | Live — cross-lead call log: KPIs (incl. connection rate), calls-per-day chart in Nepal time, top callers with ranks, search/filters, call detail, CSV/Excel export |
 | `/call-minutes` | Live — balances and history |
 
 ## Development

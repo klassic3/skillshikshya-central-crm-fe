@@ -46,6 +46,10 @@ export interface CallsSummary {
   average_seconds: number;
   inbound: number;
   outbound: number;
+  connected: number;
+  connection_rate: number;
+  /** Calls per Nepal day, oldest first. */
+  daily: { day: string; calls: number }[];
 }
 
 /** One caller in GET /api/calls/team/. */

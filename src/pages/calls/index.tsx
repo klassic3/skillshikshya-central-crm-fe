@@ -20,7 +20,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DailyBarChart } from "@/components/charts";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -312,11 +313,16 @@ export default function CallsPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
           label="Calls"
-          value={s?.calls}
+          value={count}
           sub={s && `${s.outbound} outbound · ${s.inbound} inbound`}
           loading={summary.isLoading}
         />
-        <Kpi label="Leads called" value={s?.leads} loading={summary.isLoading} />
+        <Kpi
+          label="Connection rate"
+          value={s?.connection_rate != null ? `${s.connection_rate}%` : "—"}
+          sub={`${s?.connected ?? 0} of ${count} connected`}
+          loading={summary.isLoading}
+        />
         <Kpi label="Talk time" value={talkTime(s?.talk_seconds)} loading={summary.isLoading} />
         <Kpi
           label="Average call"
@@ -324,6 +330,28 @@ export default function CallsPage() {
           loading={summary.isLoading}
         />
       </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between pb-3">
+          <div>
+            <CardTitle>Calls per day</CardTitle>
+            <CardDescription>Nepal time</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {summary.isLoading ? (
+            <Skeleton className="h-44 w-full" />
+          ) : summary.isError ? (
+            <p className="text-muted-foreground text-sm">Could not load calls per day.</p>
+          ) : (
+            <DailyBarChart
+              data={(s?.daily ?? []).map((day) => ({ date: day.day, value: day.calls }))}
+              unit={["call", "calls"]}
+              emptyText="No calls in this period"
+            />
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">
@@ -344,16 +372,20 @@ export default function CallsPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-6">Caller</TableHead>
+                      <TableHead className="w-16 pl-6">#</TableHead>
+                      <TableHead>Caller</TableHead>
                       <TableHead className="text-right">Calls</TableHead>
                       <TableHead className="text-right">Talk time</TableHead>
                       <TableHead className="pr-6 text-right">Average</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(team.data ?? []).slice(0, 10).map((row) => (
+                    {(team.data ?? []).slice(0, 10).map((row, index) => (
                       <TableRow key={row.created_by ?? "unassigned"}>
-                        <TableCell className="pl-6 font-medium">{row.user_name}</TableCell>
+                        <TableCell className="pl-6 text-muted-foreground tabular-nums">
+                          {index + 1}
+                        </TableCell>
+                        <TableCell className="font-medium">{row.user_name}</TableCell>
                         <TableCell className="text-right tabular-nums">{row.calls}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {talkTime(row.talk_seconds)}
