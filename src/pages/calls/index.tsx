@@ -1,8 +1,10 @@
 import {
   ChevronLeft,
   ChevronRight,
-  PhoneIncoming,
+  Download,
+  Eye,
   MessageCircle,
+  PhoneIncoming,
   PhoneOutgoing,
   PlayCircle,
   Plus,
@@ -12,6 +14,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { DateRange } from "@/components/date-range";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -32,17 +40,20 @@ import {
 } from "@/components/ui/table";
 import { useRole } from "@/context/role";
 import { LogCallDialog } from "@/pages/leads/components/log-call-dialog";
-import { useCalls, useCallsSummary } from "@/hooks/use-calls";
+import { useCallTeam, useCalls, useCallsSummary } from "@/hooks/use-calls";
 import { useLeadStatuses } from "@/hooks/use-lead-config";
 import { useUsers } from "@/hooks/use-users";
 import { OutcomeBadge } from "@/pages/leads/components/lead-badges";
 import { CallRecordingPlayer } from "@/pages/leads/components/voice-notes";
+import { apiErrorMessage } from "@/lib/api";
 import { formatDateTime, formatDue, formatDuration, formatPhone } from "@/lib/leads-format";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { callsService } from "@/services/calls.service";
 import type { ApiCall, CallsFilters } from "@/types/calls-api";
 
 const PAGE_SIZE = 20;
-const COLS = 8;
+const COLS = 9;
 
 /** 90 → "1 min 30 sec", 8100 → "2 h 15 min". */
 function talkTime(seconds: number | undefined) {
@@ -162,6 +173,13 @@ function CallRow({ call }: { call: ApiCall }) {
           "—"
         )}
       </TableCell>
+      <TableCell className="pr-6 text-right">
+        <Link to={`/calls/${call.id}`}>
+          <Button variant="ghost" size="sm">
+            <Eye /> Details
+          </Button>
+        </Link>
+      </TableCell>
     </TableRow>
   );
 }
@@ -241,9 +259,22 @@ export default function CallsPage() {
 
   const list = useCalls({ ...filters, page, page_size: PAGE_SIZE });
   const summary = useCallsSummary(filters);
+  const team = useCallTeam(filters);
   const s = summary.data;
   const rows = list.data?.results ?? [];
   const count = list.data?.count ?? 0;
+  const [exporting, setExporting] = useState<"csv" | "xlsx" | null>(null);
+
+  async function exportCalls(fileType: "csv" | "xlsx") {
+    setExporting(fileType);
+    try {
+      await callsService.export(filters, fileType);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Could not export calls."));
+    } finally {
+      setExporting(null);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -251,11 +282,29 @@ export default function CallsPage() {
         <div>
           <h1 className="text-2xl leading-8 font-semibold tracking-[-0.48px]">Calls</h1>
         </div>
-        {can("leads.log_activity") && (
-          <Button aria-keyshortcuts="N" variant="brand" onClick={() => setAdding(true)}>
-            <Plus /> Add call
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {can("leads.log_activity") && (
+            <Button aria-keyshortcuts="N" variant="brand" onClick={() => setAdding(true)}>
+              <Plus /> Add call
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" disabled={exporting !== null}>
+                <Download />
+                {exporting ? "Exporting..." : "Export"}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => exportCalls("csv")} disabled={exporting !== null}>
+                CSV (.csv)
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => exportCalls("xlsx")} disabled={exporting !== null}>
+                Excel (.xlsx)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       <LogCallDialog open={adding} onClose={() => setAdding(false)} pickLead />
@@ -275,6 +324,57 @@ export default function CallsPage() {
           loading={summary.isLoading}
         />
       </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardDescription>Who called most for the current filters</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {team.isLoading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : (team.data ?? []).length === 0 ? (
+            <p className="text-muted-foreground text-sm">No calls yet.</p>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-6">Caller</TableHead>
+                      <TableHead className="text-right">Calls</TableHead>
+                      <TableHead className="text-right">Talk time</TableHead>
+                      <TableHead className="pr-6 text-right">Average</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(team.data ?? []).slice(0, 10).map((row) => (
+                      <TableRow key={row.created_by ?? "unassigned"}>
+                        <TableCell className="pl-6 font-medium">{row.user_name}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.calls}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {talkTime(row.talk_seconds)}
+                        </TableCell>
+                        <TableCell className="pr-6 text-right tabular-nums">
+                          {formatDuration(row.average_seconds)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              {(team.data?.length ?? 0) > 10 && (
+                <p className="text-muted-foreground mt-2 text-xs">
+                  Showing top 10 of {team.data?.length ?? 0} callers.
+                </p>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="bg-card overflow-hidden rounded-lg border">
         <div className="flex flex-wrap items-center gap-2 border-b p-4">
@@ -340,7 +440,8 @@ export default function CallsPage() {
                 <TableHead>Outcome</TableHead>
                 <TableHead>By</TableHead>
                 <TableHead>Notes</TableHead>
-                <TableHead className="pr-6">Next follow-up</TableHead>
+                <TableHead>Next follow-up</TableHead>
+                <TableHead className="pr-6">Details</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

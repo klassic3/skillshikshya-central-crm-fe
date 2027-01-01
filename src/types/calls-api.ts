@@ -47,3 +47,12 @@ export interface CallsSummary {
   inbound: number;
   outbound: number;
 }
+
+/** One caller in GET /api/calls/team/. */
+export interface CallTeamRow {
+  created_by: number | null;
+  user_name: string;
+  calls: number;
+  talk_seconds: number;
+  average_seconds: number;
+}

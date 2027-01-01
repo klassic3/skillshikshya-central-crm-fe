@@ -19,3 +19,20 @@ export function useCallsSummary(params: CallsFilters, enabled = true) {
     placeholderData: keepPreviousData,
   });
 }
+
+export function useCallTeam(params: CallsFilters, enabled = true) {
+  return useQuery({
+    queryKey: ["calls", "team", params],
+    queryFn: () => callsService.team(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCall(id: number, enabled = true) {
+  return useQuery({
+    queryKey: ["calls", "detail", id],
+    queryFn: () => callsService.get(id),
+    enabled: enabled && Number.isFinite(id) && id > 0,
+  });
+}
