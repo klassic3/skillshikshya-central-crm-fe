@@ -16,7 +16,7 @@ export function useMarkAction(
   const { user } = useAuth();
   const actionsQ = useLeadActions(enabled);
   const message = useRef<string | undefined>(undefined);
-  const add = useAddCall(lead?.apiId, (payload) => message.current ?? `Moved to ${payload.outcome}`);
+  const add = useAddCall(lead?.apiId, (_data, payload) => message.current ?? `Moved to ${payload.outcome}`);
   const actions = pickableActions(actionsQ.data, { canMove, converted: lead?.isConverted }).filter(
     (a) => a.show_on_leads && a.kind !== "enrolled",
   );

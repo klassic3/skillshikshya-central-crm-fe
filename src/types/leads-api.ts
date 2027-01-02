@@ -281,6 +281,10 @@ export interface ApiLeadCall {
   caller_name?: string;
   phone_number: string | null;
   duration_seconds: number | null;
+  /** Write only: MM:SS or seconds; the server converts it and returns it as duration_seconds. */
+  duration_input?: string;
+  /** The balance left after the call was logged (write responses). */
+  remaining_seconds?: number;
   /** The status picked as the outcome, by name (older calls: a code like no_answer). */
   outcome: string | null;
   /** Write only: the lead status picked as the outcome; it becomes the lead's status. */

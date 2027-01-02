@@ -9,14 +9,15 @@ The Lead app manages leads from inquiry through conversion, enrollment, and paym
 ---
 
 ## Branch Scoping
-
 All endpoints support branch-level filtering via the `branch_id` query parameter.
+
+> Note: for the Calls endpoints (`/api/calls/`, `/api/calls/summary/`, and `/api/calls/export_csv/`), a non-staff user with no branch gets an empty result, and `branch_id` cannot widen that result. See `docs/calls-branch-isolation.md`.
 
 | User type | Behavior |
 |-----------|----------|
 | **Staff / Superuser** | Can see data across all branches by default. Pass `?branch_id=X` to filter. |
 | **Non-staff with branch** | Automatically scoped to their assigned branch — cannot see data from other branches. |
-| **Non-staff without branch** | See all data (no restriction). |
+| **Non-staff without branch** | For Calls: sees nothing and cannot widen the result with `branch_id`. Other endpoints may differ. |
 
 The `branch_id` parameter works on every list endpoint (leads, courses, students, lead sources, campaigns, provinces, cities, learning modes, institutions, all nested lead resources, student documents, etc.).
 

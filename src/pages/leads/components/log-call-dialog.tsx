@@ -18,6 +18,7 @@ import { useCourses } from "@/hooks/use-courses";
 import { useLeadOptions } from "@/hooks/use-lead-options";
 import { useApiLead } from "@/hooks/use-leads";
 import type { ApiLead, ApiLeadAction } from "@/types/leads-api";
+import { fieldErrorsOf } from "@/lib/api";
 import { parseCallTime } from "@/lib/call-time";
 import { followUpIso, formatPhone, splitFollowUp } from "@/lib/leads-format";
 import { sameNumber } from "@/lib/phone";
@@ -145,6 +146,7 @@ function LogCallForm({
     pickLead ? { ...EMPTY_CALL, callDate: now.date, callTime: now.time } : EMPTY_CALL,
   );
   const [recording, setRecording] = useState(false);
+  const [durationError, setDurationError] = useState("");
   const [pickedLead, setPickedLead] = useState("");
   const [leadSearch, setLeadSearch] = useState("");
   const leadOptionsQ = useLeadOptions(pickLead ? leadSearch : "");
@@ -222,8 +224,24 @@ function LogCallForm({
   }
   const noFollowUp = action?.kind === "not_interested";
 
+  function durationErrorMessage(error: unknown) {
+    const fields = fieldErrorsOf(error);
+    const data = (error as { response?: { data?: unknown } })?.response?.data;
+    const detail =
+      data && typeof data === "object" && "detail" in data && typeof (data as { detail?: unknown }).detail === "string"
+        ? (data as { detail: string }).detail
+        : "";
+    const message = fields.duration_input || fields.duration_seconds || detail;
+    return message && /duration|minute/i.test(message) ? message : "";
+  }
+
   async function submit() {
     let draft: CallDraft = call;
+    if (parseCallTime(call.duration) == null) {
+      setDurationError("Enter a duration, e.g. 4:19 or 259.");
+      return;
+    }
+    setDurationError("");
     if (wantsBatch) {
       const problems = nextBatchProblems(nextBatch);
       if (Object.keys(problems).length) {
@@ -237,7 +255,10 @@ function LogCallForm({
       };
     }
     if (switchTo) draft = { ...draft, switchCourse: switchTo.id };
-    if (!(await logCall.log(draft, (e) => setNextBatchErrors(nextBatchErrorsOf(e))))) return;
+    if (!(await logCall.log(draft, (e) => {
+      setNextBatchErrors(nextBatchErrorsOf(e));
+      setDurationError(durationErrorMessage(e));
+    }))) return;
     const convert = action?.kind === "enrolled" && (can("enrollment.create") || can("enrollment.manage"));
     if (convert && target?.apiId != null) onEnroll({ apiId: target.apiId, name: lead?.fullName });
     onClose();
@@ -378,7 +399,14 @@ function LogCallForm({
             onBusyChange={setRecording}
             disabled={saving}
           />
-          <DurationField value={call.duration} onChange={(v) => set("duration", v)} />
+          <DurationField
+            value={call.duration}
+            onChange={(v) => {
+              set("duration", v);
+              setDurationError("");
+            }}
+            error={durationError}
+          />
         </div>
 
         <div className="grid content-start gap-4">

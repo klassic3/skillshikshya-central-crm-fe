@@ -11,7 +11,6 @@ import { useLeadStatuses } from "@/hooks/use-lead-config";
 import { parseCallTime } from "@/lib/call-time";
 import { formatDuration } from "@/lib/leads-format";
 import { DAY_CHIPS, TIME_CHIPS, dayFromNow } from "@/lib/quick-times";
-import { cn } from "@/lib/utils";
 import type { ApiCallDirection } from "@/types/leads-api";
 import type { CallRecording } from "./use-log-call";
 
@@ -21,28 +20,30 @@ const RECORDING_ACCEPT = "audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.aac,.webm";
 
 const DURATION_CHIPS = [
   { label: "30s", minutes: "0:30" },
-  { label: "1m", minutes: "1" },
-  { label: "2m", minutes: "2" },
-  { label: "5m", minutes: "5" },
-  { label: "10m", minutes: "10" },
-  { label: "15m", minutes: "15" },
+  { label: "1m", minutes: "1:00" },
+  { label: "2m", minutes: "2:00" },
+  { label: "5m", minutes: "5:00" },
+  { label: "10m", minutes: "10:00" },
+  { label: "15m", minutes: "15:00" },
 ];
 
 function sizeText(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-/** Call length as typed: minutes, or minutes and seconds (lib/call-time.ts), with one-tap lengths. */
+/** Call length as typed: MM:SS, or seconds (lib/call-time.ts), with one-tap lengths. */
 export function DurationField({
   value,
   onChange,
   label = "Duration",
   id,
+  error,
 }: {
   value: string;
-  onChange: (minutes: string) => void;
+  onChange: (duration: string) => void;
   label?: string;
   id?: string;
+  error?: string;
 }) {
   const seconds = parseCallTime(value);
   return (
@@ -50,17 +51,21 @@ export function DurationField({
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
-        inputMode="decimal"
+        inputMode="numeric"
         autoComplete="off"
-        placeholder="e.g. 5 or 1:30"
+        placeholder="e.g. 4:19 or 259"
         value={value}
-        aria-invalid={seconds == null}
+        aria-invalid={seconds == null || !!error}
         onChange={(e) => onChange(e.target.value)}
       />
-      {value.trim() && (
-        <p className={cn("-mt-1 text-xs", seconds == null ? "text-destructive" : "text-muted-foreground")}>
-          {seconds == null ? "Enter minutes, e.g. 5 or 1:30" : formatDuration(seconds)}
-        </p>
+      {error ? (
+        <p className="-mt-1 text-xs text-destructive">{error}</p>
+      ) : (
+        value.trim() && (
+          <p className="-mt-1 text-xs text-muted-foreground">
+            {seconds == null ? "Enter a duration, e.g. 4:19 or 259" : formatDuration(seconds)}
+          </p>
+        )
       )}
       <div className="flex flex-wrap gap-1.5">
         {DURATION_CHIPS.map((c) => (

@@ -28,6 +28,8 @@ export interface CallsFilters {
   outcome?: string;
   /** Who logged the call (user id). */
   created_by?: number;
+  /** Branch id (staff-only scope). */
+  branch?: number;
   /** Whole days, YYYY-MM-DD. */
   date_from?: string;
   date_to?: string;
@@ -36,6 +38,7 @@ export interface CallsFilters {
 export interface CallsParams extends CallsFilters {
   page?: number;
   page_size?: number;
+  ordering?: string;
 }
 
 /** GET /api/calls/summary/ — totals for the same filters. */
@@ -52,7 +55,14 @@ export interface CallsSummary {
   daily: { day: string; calls: number }[];
 }
 
-/** One caller in GET /api/calls/team/. */
+/** A branch (GET /api/branches/). */
+export interface Branch {
+  id: number;
+  name: string;
+  code: string;
+  address?: string | null;
+  is_active?: boolean;
+}
 export interface CallTeamRow {
   created_by: number | null;
   user_name: string;

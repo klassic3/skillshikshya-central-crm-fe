@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import type { RecordedAudio } from "@/components/voice-recorder";
 import { useAuth } from "@/context/auth";
+import { minutesText } from "@/lib/call-minutes";
 import { useAddCall, useUploadCallRecording } from "@/hooks/use-leads";
 import { fileSeconds } from "@/lib/audio-waveform";
 import { parseCallTime } from "@/lib/call-time";
@@ -66,7 +67,12 @@ export function useLogCall(lead: { apiId?: number; primaryPhone?: string | null 
   const { user } = useAuth();
   const qc = useQueryClient();
   const message = useRef<string | undefined>(undefined);
-  const addCall = useAddCall(lead?.apiId, () => message.current ?? "Call logged");
+  const addCall = useAddCall(lead?.apiId, (data) => {
+    if (message.current) return message.current;
+    return data.remaining_seconds != null
+      ? `Call logged — ${minutesText(data.remaining_seconds)} left`
+      : "Call logged";
+  });
   const uploadRecording = useUploadCallRecording(lead?.apiId);
 
   /** `onError` gets the error too (the hook toasts it), e.g. to show a field's message. */
@@ -83,7 +89,7 @@ export function useLogCall(lead: { apiId?: number; primaryPhone?: string | null 
         direction: call.direction,
         action: call.action,
         status: call.outcome ? Number(call.outcome) : null,
-        duration_seconds: seconds,
+        duration_input: call.duration,
         notes: call.notes.trim() || null,
         next_followup_at: call.nextDate ? followUpIso(call.nextDate, call.nextTime) : null,
         next_action: call.nextAction.trim() || null,

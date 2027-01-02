@@ -1,17 +1,23 @@
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   Download,
   Eye,
+  Loader2,
   MessageCircle,
   PhoneIncoming,
   PhoneOutgoing,
   PlayCircle,
   Plus,
   Search,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { DateRange } from "@/components/date-range";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -40,21 +47,57 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useRole } from "@/context/role";
+import { useAuth } from "@/context/auth";
 import { LogCallDialog } from "@/pages/leads/components/log-call-dialog";
-import { useCallTeam, useCalls, useCallsSummary } from "@/hooks/use-calls";
+import { useBranches } from "@/hooks/use-branches";
+import { useCall, useCallTeam, useCalls, useCallsSummary } from "@/hooks/use-calls";
 import { useLeadStatuses } from "@/hooks/use-lead-config";
 import { useUsers } from "@/hooks/use-users";
 import { OutcomeBadge } from "@/pages/leads/components/lead-badges";
 import { CallRecordingPlayer } from "@/pages/leads/components/voice-notes";
 import { apiErrorMessage } from "@/lib/api";
+import { localToday } from "@/lib/seats";
 import { formatDateTime, formatDue, formatDuration, formatPhone } from "@/lib/leads-format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { callsService } from "@/services/calls.service";
-import type { ApiCall, CallsFilters } from "@/types/calls-api";
+import type { ApiCall, Branch, CallsFilters } from "@/types/calls-api";
 
 const PAGE_SIZE = 20;
 const COLS = 9;
+
+type SortState = { field: "call_timestamp" | "duration_seconds"; dir: "asc" | "desc" };
+type DatePreset = "all" | "today" | "last7" | "month" | "custom";
+
+function parseSort(value: string | null): SortState {
+  const [field, dir] = (value ?? "").split(":");
+  if (field !== "call_timestamp" && field !== "duration_seconds") {
+    return { field: "call_timestamp", dir: "desc" };
+  }
+  return { field, dir: dir === "asc" ? "asc" : "desc" };
+}
+
+function datePartsFromIso(value: string): { year: number; month: number; day: number } {
+  const [year, month, day] = value.split("-").map(Number);
+  return { year, month, day };
+}
+
+function presetFromDates(from: string, to: string): DatePreset {
+  if (!from && !to) return "all";
+  if (!from || !to) return "custom";
+  if (from === to) {
+    const today = localToday();
+    if (from === today) return "today";
+  }
+  const start = datePartsFromIso(from);
+  const today = datePartsFromIso(localToday());
+  const last7Start = new Date(today.year, today.month - 1, today.day - 6);
+  const last7 = `${last7Start.getFullYear()}-${String(last7Start.getMonth() + 1).padStart(2, "0")}-${String(last7Start.getDate()).padStart(2, "0")}`;
+  if (from === last7 && to === localToday()) return "last7";
+  const monthStart = `${start.year}-${String(start.month).padStart(2, "0")}-01`;
+  if (from === monthStart && to === localToday()) return "month";
+  return "custom";
+}
 
 /** 90 → "1 min 30 sec", 8100 → "2 h 15 min". */
 function talkTime(seconds: number | undefined) {
@@ -98,12 +141,53 @@ function Kpi({
   );
 }
 
-function CallRow({ call }: { call: ApiCall }) {
+function SortHeader({
+  field,
+  label,
+  sort,
+  onSort,
+  className,
+}: {
+  field: SortState["field"];
+  label: string;
+  sort: SortState;
+  onSort: (field: SortState["field"]) => void;
+  className?: string;
+}) {
+  const active = sort.field === field;
+  const Icon = active ? (sort.dir === "desc" ? ArrowDown : ArrowUp) : ArrowUpDown;
+  return (
+    <TableHead className={className}>
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 font-inherit uppercase tracking-wide hover:text-foreground"
+        onClick={() => onSort(field)}
+      >
+        {label}
+        <Icon className={cn("size-3.5", active ? "text-foreground" : "text-muted-foreground")} />
+      </button>
+    </TableHead>
+  );
+}
+
+function CallRow({
+  call,
+  onOpen,
+}: {
+  call: ApiCall;
+  onOpen: (id: number) => void;
+}) {
   const outbound = call.direction === "outbound";
   const whatsapp = call.direction === "whatsapp";
   const DirectionIcon = whatsapp ? MessageCircle : outbound ? PhoneOutgoing : PhoneIncoming;
   return (
-    <TableRow>
+    <TableRow
+      className="cursor-pointer hover:bg-muted/50"
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("a,button")) return;
+        onOpen(call.id);
+      }}
+    >
       <TableCell className="pl-6 whitespace-nowrap">{formatDateTime(call.call_timestamp)}</TableCell>
       <TableCell>
         <Link to={`/leads/${call.lead}`} className="font-semibold hover:underline">
@@ -175,11 +259,9 @@ function CallRow({ call }: { call: ApiCall }) {
         )}
       </TableCell>
       <TableCell className="pr-6 text-right">
-        <Link to={`/calls/${call.id}`}>
-          <Button variant="ghost" size="sm">
-            <Eye /> Details
-          </Button>
-        </Link>
+        <Button variant="ghost" size="sm" onClick={() => onOpen(call.id)}>
+          <Eye /> Details
+        </Button>
       </TableCell>
     </TableRow>
   );
@@ -188,20 +270,20 @@ function CallRow({ call }: { call: ApiCall }) {
 function Pager({
   page,
   count,
-  shown,
   onPage,
 }: {
   page: number;
   count: number;
-  shown: number;
   onPage: (next: number) => void;
 }) {
   if (count <= PAGE_SIZE) return null;
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const start = count === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const end = Math.min(page * PAGE_SIZE, count);
   return (
     <div className="bg-muted/50 flex items-center justify-between border-t px-6 py-3">
       <span className="text-muted-foreground text-sm">
-        Showing {shown} of {count} calls
+        Showing {start}–{end} of {count} calls
       </span>
       <div className="flex items-center gap-2">
         <Button aria-keyshortcuts="[" aria-label="Previous page" variant="ghost" size="icon" disabled={page <= 1} onClick={() => onPage(page - 1)}>
@@ -223,25 +305,164 @@ function Pager({
   );
 }
 
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{label}</p>
+      <div className="mt-1 text-sm">{children}</div>
+    </div>
+  );
+}
+
+function CallPanelContent({ call }: { call: ApiCall }) {
+  const whatsapp = call.direction === "whatsapp";
+  const inbound = call.direction === "inbound";
+  const DirectionIcon = whatsapp ? MessageCircle : inbound ? PhoneIncoming : PhoneOutgoing;
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Lead">
+          <Link to={`/leads/${call.lead}`} className="font-medium hover:underline">
+            {call.lead_name}
+          </Link>
+          <p className="text-muted-foreground mt-1">
+            {call.lead_reference_number && <span className="font-mono">{call.lead_reference_number}</span>}
+            {call.lead_reference_number && call.phone_number ? " · " : ""}
+            {call.phone_number ? formatPhone(call.phone_number) : "—"}
+          </p>
+        </Field>
+        <Field label="When">{formatDateTime(call.call_timestamp)}</Field>
+        <Field label="Direction">
+          <span className="inline-flex items-center gap-1.5">
+            <DirectionIcon className="size-4" />
+            {whatsapp ? "WhatsApp" : inbound ? "Inbound" : "Outbound"}
+          </span>
+        </Field>
+        <Field label="Duration">{formatDuration(call.duration_seconds)}</Field>
+        <Field label="Outcome">{call.outcome ? <OutcomeBadge outcome={call.outcome} /> : "—"}</Field>
+        <Field label="Caller">{call.caller || "—"}</Field>
+        <Field label="Logged by">{call.created_by_name || "—"}</Field>
+        <Field label="Phone">{call.phone_number ? formatPhone(call.phone_number) : "—"}</Field>
+      </div>
+
+      <Field label="Notes">
+        {call.notes ? <p className="whitespace-pre-wrap">{call.notes}</p> : "—"}
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Next follow-up">{formatDue(call.next_followup_at)}</Field>
+        <Field label="Next action">{call.next_action || "—"}</Field>
+      </div>
+
+      <Field label="Recording">
+        {call.recording ? (
+          <div className="space-y-2">
+            <CallRecordingPlayer
+              leadId={call.lead}
+              callId={call.id}
+              seconds={call.recording.duration_seconds}
+            />
+            <p className="text-muted-foreground text-xs">
+              {formatDuration(call.recording.duration_seconds)} ·{" "}
+              {Math.round(call.recording.size_bytes / 1024)} KB
+            </p>
+          </div>
+        ) : call.recording_url ? (
+          <a
+            href={call.recording_url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 font-medium hover:underline"
+          >
+            <PlayCircle className="size-4" /> Open recording
+          </a>
+        ) : (
+          "No recording."
+        )}
+      </Field>
+
+      <div className="flex flex-wrap gap-2">
+        <Link to={`/leads/${call.lead}`}>
+          <Button variant="outline" size="sm">
+            Open lead
+          </Button>
+        </Link>
+        <Link to={`/calls/${call.id}`}>
+          <Button variant="ghost" size="sm">
+            Open full page
+          </Button>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 export default function CallsPage() {
   const users = useUsers(1, 100, "", true);
   const { can } = useRole();
-  const [adding, setAdding] = useState(false);
-
-  const [search, setSearch] = useState("");
-  const [debounced, setDebounced] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [direction, setDirection] = useState("all");
-  const [outcome, setOutcome] = useState("all");
+  const { user } = useAuth();
+  const branchesQ = useBranches();
   const statusesQ = useLeadStatuses();
-  const [by, setBy] = useState("all");
-  const [page, setPage] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const initialFrom = params.get("from") ?? "";
+  const initialTo = params.get("to") ?? "";
+  const initialQuery = (params.get("q") ?? "").trim();
+  const [search, setSearch] = useState(params.get("q") ?? "");
+  const [debounced, setDebounced] = useState(initialQuery);
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+  const [direction, setDirection] = useState(params.get("direction") ?? "all");
+  const [outcome, setOutcome] = useState(params.get("outcome") ?? "all");
+  const [by, setBy] = useState(params.get("by") ?? params.get("created_by") ?? "all");
+  const [branch, setBranch] = useState(params.get("branch") ?? "all");
+  const [page, setPage] = useState(() => Number(params.get("page") ?? 1) || 1);
+  const [sort, setSort] = useState<SortState>(() => parseSort(params.get("sort")));
+  const [datePreset, setDatePreset] = useState<DatePreset>(() => presetFromDates(initialFrom, initialTo));
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    if (datePreset === "custom") return;
+    const today = localToday();
+    const start = new Date(`${today}T00:00:00`);
+    if (datePreset === "last7") start.setDate(start.getDate() - 6);
+    if (datePreset === "month") start.setDate(1);
+    const iso = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    setFrom(datePreset === "all" ? "" : iso(start));
+    setTo(datePreset === "all" ? "" : today);
+  }, [datePreset]);
+
+  const filterKey = [debounced, from, to, direction, outcome, by, branch].join("\u0000");
+  const firstFilter = useRef(true);
+  useEffect(() => {
+    if (firstFilter.current) {
+      firstFilter.current = false;
+      return;
+    }
+    setPage(1);
+  }, [filterKey]);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (debounced) next.set("q", debounced);
+    if (from) next.set("from", from);
+    if (to) next.set("to", to);
+    if (direction !== "all") next.set("direction", direction);
+    if (outcome !== "all") next.set("outcome", outcome);
+    if (by !== "all") next.set("by", by);
+    if (branch !== "all") next.set("branch", branch);
+    if (page > 1) next.set("page", String(page));
+    if (sort.field !== "call_timestamp" || sort.dir !== "desc") {
+      next.set("sort", `${sort.field}:${sort.dir}`);
+    }
+    if (next.toString() !== params.toString()) setParams(next, { replace: true });
+  }, [debounced, from, to, direction, outcome, by, branch, page, sort, params, setParams]);
 
   const filters: CallsFilters = useMemo(
     () => ({
@@ -251,20 +472,53 @@ export default function CallsPage() {
       direction: direction === "all" ? undefined : (direction as CallsFilters["direction"]),
       outcome: outcome === "all" ? undefined : outcome,
       created_by: by === "all" ? undefined : Number(by),
+      branch: branch === "all" ? undefined : Number(branch),
     }),
-    [debounced, from, to, direction, outcome, by],
+    [debounced, from, to, direction, outcome, by, branch],
   );
 
-  // Any filter change goes back to the first page.
-  useEffect(() => setPage(1), [filters]);
-
-  const list = useCalls({ ...filters, page, page_size: PAGE_SIZE });
+  const list = useCalls({ ...filters, page, page_size: PAGE_SIZE, ordering: `${sort.field}:${sort.dir}` });
   const summary = useCallsSummary(filters);
   const team = useCallTeam(filters);
   const s = summary.data;
   const rows = list.data?.results ?? [];
   const count = list.data?.count ?? 0;
+  const panel = useCall(selectedId ?? 0, selectedId != null);
   const [exporting, setExporting] = useState<"csv" | "xlsx" | null>(null);
+
+  const hasFilters = Boolean(
+    debounced || from || to || direction !== "all" || outcome !== "all" || by !== "all" || branch !== "all",
+  );
+
+  function onFromChange(value: string) {
+    setFrom(value);
+    setDatePreset("custom");
+  }
+
+  function onToChange(value: string) {
+    setTo(value);
+    setDatePreset("custom");
+  }
+
+  function onSort(field: SortState["field"]) {
+    setSort((prev) => ({
+      field,
+      dir: prev.field === field && prev.dir === "desc" ? "asc" : "desc",
+    }));
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setFrom("");
+    setTo("");
+    setDirection("all");
+    setOutcome("all");
+    setBy("all");
+    setBranch("all");
+    setDatePreset("all");
+    setPage(1);
+  }
 
   async function exportCalls(fileType: "csv" | "xlsx") {
     setExporting(fileType);
@@ -292,8 +546,15 @@ export default function CallsPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" disabled={exporting !== null}>
-                <Download />
-                {exporting ? "Exporting..." : "Export"}
+                {exporting ? (
+                  <>
+                    <Loader2 className="animate-spin" /> Exporting...
+                  </>
+                ) : (
+                  <>
+                    <Download /> Export
+                  </>
+                )}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -417,11 +678,24 @@ export default function CallsPage() {
               className="pl-9"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search calls"
             />
           </div>
-          <DateRange from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
+          <Select value={datePreset} onValueChange={(v) => setDatePreset(v as DatePreset)}>
+            <SelectTrigger className="w-40" aria-label="Date range">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All time</SelectItem>
+              <SelectItem value="today">Today</SelectItem>
+              <SelectItem value="last7">Last 7 days</SelectItem>
+              <SelectItem value="month">This month</SelectItem>
+              <SelectItem value="custom">Custom</SelectItem>
+            </SelectContent>
+          </Select>
+          <DateRange from={from} to={to} onFromChange={onFromChange} onToChange={onToChange} />
           <Select value={direction} onValueChange={setDirection}>
-            <SelectTrigger className="w-36">
+            <SelectTrigger className="w-36" aria-label="Direction">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -432,7 +706,7 @@ export default function CallsPage() {
             </SelectContent>
           </Select>
           <Select value={outcome} onValueChange={setOutcome}>
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-44" aria-label="Outcome">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -446,7 +720,7 @@ export default function CallsPage() {
           </Select>
           {(users.data?.results.length ?? 0) > 0 && (
             <Select value={by} onValueChange={setBy}>
-              <SelectTrigger className="w-44">
+              <SelectTrigger className="w-44" aria-label="Logged by">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -459,16 +733,42 @@ export default function CallsPage() {
               </SelectContent>
             </Select>
           )}
+          {user?.is_staff && (
+            <Select value={branch} onValueChange={setBranch}>
+              <SelectTrigger className="w-44" aria-label="Branch">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All branches</SelectItem>
+                {(branchesQ.data?.results ?? []).map((b: Branch) => (
+                  <SelectItem key={b.id} value={String(b.id)}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              <X /> Clear Filters
+            </Button>
+          )}
         </div>
 
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-6">When</TableHead>
+                <SortHeader
+                  field="call_timestamp"
+                  label="When"
+                  sort={sort}
+                  onSort={onSort}
+                  className="pl-6"
+                />
                 <TableHead>Lead</TableHead>
                 <TableHead>Direction</TableHead>
-                <TableHead>Duration</TableHead>
+                <SortHeader field="duration_seconds" label="Duration" sort={sort} onSort={onSort} />
                 <TableHead>Outcome</TableHead>
                 <TableHead>By</TableHead>
                 <TableHead>Notes</TableHead>
@@ -485,21 +785,70 @@ export default function CallsPage() {
                     </TableCell>
                   </TableRow>
                 ))}
-              {!list.isLoading && rows.length === 0 && (
+              {!list.isLoading && list.isError && (
                 <TableRow>
-                  <TableCell colSpan={COLS} className="text-muted-foreground py-10 text-center">
-                    No calls.
+                  <TableCell colSpan={COLS} className="pl-6 py-8 text-center">
+                    <p className="text-sm">Could not load calls.</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => void list.refetch()}
+                    >
+                      Try again
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )}
+              {!list.isLoading && !list.isError && rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={COLS} className="pl-6 py-10 text-center">
+                    <p className="text-sm">
+                      {hasFilters ? "No calls match these filters." : "No calls yet."}
+                    </p>
+                    {hasFilters && (
+                      <Button variant="ghost" size="sm" className="mt-2" onClick={clearFilters}>
+                        Clear Filters
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               )}
               {rows.map((c) => (
-                <CallRow key={c.id} call={c} />
+                <CallRow key={c.id} call={c} onOpen={setSelectedId} />
               ))}
             </TableBody>
           </Table>
         </div>
-        <Pager page={page} count={count} shown={rows.length} onPage={setPage} />
+        <Pager page={page} count={count} onPage={setPage} />
       </div>
+
+      <Sheet open={selectedId != null} onOpenChange={(open) => !open && setSelectedId(null)}>
+        <SheetContent side="right" className="sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Call details</SheetTitle>
+            <SheetDescription>The full record for this call.</SheetDescription>
+          </SheetHeader>
+          <SheetBody>
+            {panel.isLoading ? (
+              <div className="space-y-3">
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : panel.isError || !panel.data ? (
+              <div className="space-y-3">
+                <p className="text-sm">Could not load this call.</p>
+                <Button variant="outline" size="sm" onClick={() => setSelectedId(null)}>
+                  Close
+                </Button>
+              </div>
+            ) : (
+              <CallPanelContent call={panel.data} />
+            )}
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
